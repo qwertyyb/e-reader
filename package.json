@@ -52,9 +52,10 @@
     "normalize.css": "^8.0.1",
     "openai": "^4.100.0",
     "qrcode": "^1.5.4",
-    "vue": "^3.5.30",
+    "vue": "^3.5.44",
     "vue-router": "^5.0.4",
-    "vue-virtual-list-v3": "^1.5.7"
+    "vue-virtual-list-v3": "1.5.8-alfa",
+    "vue-virtual-scroller": "^3.0.5"
   },
   "devDependencies": {
     "@capacitor/assets": "^3.0.5",
