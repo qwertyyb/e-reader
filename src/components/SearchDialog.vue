@@ -2,8 +2,7 @@
   <c-dialog @close="$emit('close')"
     :visible="props.visible"
     height="90vh"
-    title="全文搜索"
-    class="search-dialog">
+    title="全文搜索">
     <section class="search-section">
       <header class="search-header">
         <div class="search-input">
@@ -21,40 +20,57 @@
         <span class="material-symbols-outlined icon">find_in_page</span>
         <p class="empty-title">未找到结果</p>
       </div>
-      <virtual-list
+      <dynamic-scroller
         v-else
         class="search-result-list"
         data-key="id"
-        :data-sources="results"
+        :items="results"
+        :min-item-size="54"
         ref="catalog"
         item-class="virtual-result-item"
       >
-        <template v-slot="{ source }">
-          <div class="search-result-chapter pointer"
-            :data-catalog-level="source.level || 1"
-            :data-catalog-id="source.id">
-            <h3 class="chapter-title">{{ source.chapter.title }}</h3>
-            <ul class="chapter-result-list">
-              <li v-for="(item, index) in source.results"
-                :key="index"
-                @click="toResult(source, item)"
-                class="chapter-result-item">
-                <div class="result-text" v-html="item.text"></div>
-              </li>
-            </ul>
-          </div>
+        <template v-slot="{ item, index, active }">
+          <dynamic-scroller-item
+            :item="item"
+            :active="active"
+            :index="index"
+          >
+            <div class="search-result-chapter pointer"
+              :data-catalog-level="item.chapter.level || 1"
+              :data-catalog-id="item.id">
+              <h3 class="chapter-title" :class="{ current: item.chapter.id === readingChapter?.id }">
+                {{ item.chapter.title }}
+                <span v-if="item.chapter.id === readingChapter?.id" class="current-tag">在读</span>
+              </h3>
+              <ul class="chapter-result-list">
+                <li v-for="(result, index) in item.results"
+                  :key="index"
+                  @click="toResult(item, result)"
+                  class="chapter-result-item">
+                  <div class="result-text" v-html="result.text"></div>
+                </li>
+              </ul>
+            </div>
+          </dynamic-scroller-item>
         </template>
-      </virtual-list>
+      </dynamic-scroller>
+      <span
+        v-if="canLocateChapter"
+        class="locate-current material-symbols-outlined pointer"
+        @click="scrollToCurrentChapter"
+      >my_location</span>
     </section>
   </c-dialog>
 </template>
 
 <script setup lang="ts">
+import { computed, inject, nextTick, ref, useTemplateRef, type ComputedRef } from 'vue';
+import { DynamicScroller, DynamicScrollerItem } from 'vue-virtual-scroller'
 import CDialog from '@/components/common/CDialog.vue';
 import KeywordCandidates from '@/components/KeywordCandidates.vue';
 import { localBookService } from '@/services/LocalBookService';
 import { contentStore, keywordsStore } from '@/services/storage';
-import { ref } from 'vue';
+import { showToast } from '@/utils';
 
 const props = defineProps<{
   bookId: string | number,
@@ -80,6 +96,12 @@ const isRegExp = ref(false)
 const loading = ref(false)
 const completed = ref(false)
 const results = ref<IResult[]>([])
+const readingChapter = inject<ComputedRef<IChapter | undefined>>('chapter')
+const resultListRef = useTemplateRef('catalog')
+
+const canLocateChapter = computed(() => {
+  return completed.value && results.value.length > 0 && !!readingChapter?.value
+})
 
 const clearSearch = () => {
   keyword.value = ''
@@ -98,6 +120,8 @@ const search = async (candidate?: IKeyword) => {
     return;
   }
   loading.value = true
+  completed.value = false
+  results.value = []
   const { content } = await contentStore.get(Number(props.bookId))
   const chapterList = await localBookService.getChapterList(String(props.bookId))
   const query = keyword.value.trim()
@@ -113,6 +137,7 @@ const search = async (candidate?: IKeyword) => {
   }
   const reg = isRegExp.value ? new RegExp(query) : null
   const txts = content.split('\n')
+  const nextResults: IResult[] = []
   chapterList.forEach((chapter) => {
     const chapterResults: IResult = {
       id: chapter.id,
@@ -130,11 +155,38 @@ const search = async (candidate?: IKeyword) => {
       }
     })
     if (chapterResults.results.length > 0) {
-      results.value.push(chapterResults)
+      nextResults.push(chapterResults)
     }
   })
+  results.value = nextResults
   completed.value = true
   loading.value = false
+}
+
+const nearestResultIndex = (current: IChapter) => {
+  let nearestIndex = 0
+  let nearestDistance = Number.POSITIVE_INFINITY
+  results.value.forEach((item, index) => {
+    const distance = Math.abs(item.chapter.cursorStart - current.cursorStart)
+    if (distance < nearestDistance) {
+      nearestDistance = distance
+      nearestIndex = index
+    }
+  })
+  return nearestIndex
+}
+
+const scrollToCurrentChapter = async () => {
+  const current = readingChapter?.value
+  if (!current || results.value.length === 0) return
+  const exactIndex = results.value.findIndex(item => item.chapter.id === current.id)
+  const index = exactIndex >= 0 ? exactIndex : nearestResultIndex(current)
+  const chapterId = results.value[index].chapter.id
+  resultListRef.value?.scrollToItem(index)
+  await nextTick()
+  if (exactIndex < 0) {
+    showToast('当前章节没有匹配结果，已定位到相近章节')
+  }
 }
 
 const toResult = (source: IResult, result: { cursor: number, text: string }) => {
@@ -152,6 +204,7 @@ const toResult = (source: IResult, result: { cursor: number, text: string }) => 
   display: flex;
   flex-direction: column;
   height: 100%;
+  position: relative;
   & > * {
     width: 100%;
   }
@@ -164,6 +217,24 @@ const toResult = (source: IResult, result: { cursor: number, text: string }) => 
   & > * {
     width: 100%;
   }
+}
+.search-section > .locate-current {
+  position: absolute;
+  right: 4px;
+  bottom: 8px;
+  z-index: 2;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  line-height: 40px;
+  border-radius: 50%;
+  color: var(--theme-color);
+  background: color-mix(in srgb, var(--bg-color) 72%, transparent);
+  border: 1px solid color-mix(in srgb, var(--theme-color) 35%, transparent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
 }
 .search-header .search-input {
   display: flex;
@@ -247,10 +318,25 @@ const toResult = (source: IResult, result: { cursor: number, text: string }) => 
   flex: 1;
   overflow: auto;
 }
+.search-section > .search-result-list {
+  width: calc(100% + 16px);
+  margin-right: -16px;
+}
+.search-result-chapter {
+  padding-right: 16px;
+}
 .chapter-title {
   font-size: 16px;
   font-weight: 600;
   padding: 8px 0;
+  &.current {
+    color: var(--theme-color);
+  }
+}
+.current-tag {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 500;
 }
 .chapter-result-list {
   margin-bottom: 8px;

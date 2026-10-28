@@ -7,6 +7,7 @@ import 'dayjs/locale/zh-cn'
 import './assets/main.scss'
 import 'material-symbols/outlined.css'
 import 'normalize.css'
+import 'vue-virtual-scroller/index.css'
 
 import VirtualList from 'vue-virtual-list-v3'
 import { createApp } from 'vue'
