@@ -348,6 +348,17 @@
       "tocRegList": [
         "^(第\\d+章|番外)"
       ]
+    },
+    {
+      "id": "39",
+      "title": "灵境行者",
+      "cover": "./covers/ljxz.jpeg",
+      "author": "卖报小郎君",
+      "downloadUrl": "./灵境行者.txt",
+      "tocRegList": [
+        "^第.{1,5}卷",
+        "^第\\d+章"
+      ]
     }
   ]
 }
